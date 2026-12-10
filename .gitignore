@@ -1,0 +1,20 @@
+# Personal working documents (kept local on purpose)
+docs/private/
+
+# Maven
+target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.project
+.classpath
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
