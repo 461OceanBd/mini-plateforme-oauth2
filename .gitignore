@@ -1,5 +1,15 @@
 # Personal working documents (kept local on purpose)
 docs/private/
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Secrets and key material (never versioned; also blocked for Claude in .claude/settings.json)
+.env*
+*.pem
+*.key
+*.p12
+*.jks
+application-local.*
 
 # Maven
 target/
