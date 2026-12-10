@@ -1,6 +1,5 @@
-package fr.rmrtechs.oauth2.authserver.web;
+package fr.rmrtechs.oauth2.authserver.key;
 
-import fr.rmrtechs.oauth2.authserver.key.SigningKeyManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

@@ -1,6 +1,7 @@
 package fr.rmrtechs.oauth2.authserver.config;
 
-import fr.rmrtechs.oauth2.authserver.web.JwksController;
+import fr.rmrtechs.oauth2.authserver.key.JwksController;
+import fr.rmrtechs.oauth2.authserver.token.TokenController;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -21,6 +22,7 @@ public class SecurityConfig {
         http
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, JwksController.BASE_PATH + JwksController.JWKS_PATH).permitAll()
+                        .requestMatchers(HttpMethod.POST, TokenController.BASE_PATH + TokenController.TOKEN_PATH).permitAll()
                         // let Spring Boot render error responses instead of masking them
                         .requestMatchers("/error").permitAll()
                         .anyRequest().denyAll())

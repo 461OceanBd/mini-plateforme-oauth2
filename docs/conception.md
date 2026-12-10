@@ -69,12 +69,17 @@ missing.
 ## ADR-05 – Token endpoint contract: simple request, standard response
 
 **Decision.**
-- Request: `POST`, `application/x-www-form-urlencoded`, single parameter `subject`.
+- Request: `POST /oauth2/token`, `application/x-www-form-urlencoded`, single parameter `subject`.
+  Any other content type is answered with `415`.
 - Success: RFC 6749 §5.1 JSON body (`access_token`, `token_type: Bearer`, `expires_in`) with
-  `Cache-Control: no-store`.
+  `Cache-Control: no-store` and `Pragma: no-cache`.
 - Error: RFC 6749 §5.2 (`400`, `{"error": "invalid_request", "error_description": "..."}`) when the
-  subject is missing or blank.
+  subject is missing, blank or repeated (§3.2), or sent in the URL. The servlet API merges query
+  and body parameters, so the URL case is rejected explicitly rather than silently accepted. The
+  subject is otherwise taken as is (no trimming).
 - Lifetime: short and configurable (5 minutes by default).
+- Issuer, audience and lifetime are configuration values (`authserver.token.*`), checked at
+  start-up.
 
 **Alternatives.**
 | Option | Rejected because |

@@ -1,6 +1,5 @@
-package fr.rmrtechs.oauth2.authserver.web;
+package fr.rmrtechs.oauth2.authserver.key;
 
-import fr.rmrtechs.oauth2.authserver.key.SigningKeyManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
