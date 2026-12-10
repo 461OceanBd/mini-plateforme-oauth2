@@ -28,7 +28,13 @@ document every deliberate simplification under "Known limitations".
   that returns private key material.
 - Resource server: `spring-boot-starter-oauth2-resource-server` with an explicit `jwk-set-uri`,
   RS256 enforced, and issuer, expiry and audience validation (ADR-13).
-- Packages by responsibility: `config`, `key`, `web`, … under `fr.rmrtechs.oauth2.<service>`.
+- **Package by feature, layered inside**, under `fr.rmrtechs.oauth2.<service>`: one package per
+  feature (e.g. `key`, `token`) holding its controller and service at its root, with
+  sub-packages `dto` (HTTP DTOs), `model` (service-level types) and `exception` (exceptions and
+  their `@RestControllerAdvice`) when needed; `config` only for cross-cutting configuration. Inside a feature,
+  layers stay separate: the controller only handles HTTP and delegates to the service, the service
+  knows neither HTTP nor DTOs, errors are rendered by a `@RestControllerAdvice` scoped to its
+  controller. Keep feature-internal classes package-private where the package layout allows it.
 
 ## Code conventions
 
