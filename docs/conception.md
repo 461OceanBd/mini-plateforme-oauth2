@@ -183,6 +183,17 @@ sides, and the RS receives the JWKS URL explicitly instead of discovering it fro
 **Why.** The contract is fully under control, the code is short and every part can be explained,
 and Spring Security APIs are still used.
 
+**Details.**
+- Spring Security is nevertheless enabled on the AS, with an explicit filter chain: the public
+  endpoints are `permitAll`, everything else is denied; the API is stateless and uses no cookies,
+  so CSRF protection is disabled. The intent "public on purpose" is written in code rather than
+  implied by the absence of security, and default security headers come for free. The default
+  in-memory user is excluded, since the AS has no user accounts.
+- Keys are 2048-bit RSA keys; the key id (`kid`) is the RFC 7638 thumbprint of the public key,
+  so it is unique and derived from the key itself.
+- The key manager is the only component holding private keys. It acts as the `JWKSource` of the
+  encoder: the private key is handed over only at signing time, never exposed to callers.
+
 ## ADR-13 – RS implementation: Spring Boot resource server support
 
 **Decision.** `spring-boot-starter-oauth2-resource-server`, with an explicit `jwk-set-uri`, RS256
