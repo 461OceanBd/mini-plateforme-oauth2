@@ -286,6 +286,14 @@ resource (no keys, no token data), so it is kept and covered by a test.
 **Decision.** A versioned Postman collection (variables and test scripts) replays the full
 scenario manually. A GitHub Actions workflow builds and tests both projects on every push.
 
+**Details.** The collection lives in `postman/`, as a single Postman v2.1 file: base URLs are
+collection variables rather than a separate environment file, since Compose and a local run use the
+same ports. Folders 1 to 4 (keys, nominal, rejections, rotation) run in order with the Collection
+Runner, or one by one: each folder that needs a token issues it first, because the Postman app
+keeps collection variables between runs and a stored token goes stale when the AS restarts (keys
+in memory) or the token expires. The expiry scenario is a separate, manual folder: it needs a shortened lifetime and a wait
+of about 90 seconds (lifetime plus the 60-second clock skew of ADR-07), too long for a routine run.
+
 **Alternatives.** Running the collection with Newman, or a Java end-to-end test starting both
 services (e.g. Testcontainers): more automation, more moving parts.
 

@@ -1,0 +1,682 @@
+{
+  "info": {
+    "name": "Mini OAuth 2.0 platform",
+    "description": "End-to-end demo of the two services (ADR-16). Start them first with `docker compose up --build` from the repository root.\n\nRun folders 1 to 4 in order with the Collection Runner: they replay the nominal, rejection and key rotation scenarios with the default token lifetime. Each of them is self-contained and can also be run on its own: a folder that needs a token issues it first. Folder 5 (expiry) is manual and needs a shortened lifetime; see its description.\n\nTokens and key ids are passed between requests through collection variables set by the test scripts. Their initial values are empty on purpose: do not export the collection back with tokens in it.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [
+    { "key": "asBaseUrl", "value": "http://localhost:9000" },
+    { "key": "rsBaseUrl", "value": "http://localhost:8080" },
+    { "key": "subjectA", "value": "alice" },
+    { "key": "subjectB", "value": "bob" },
+    { "key": "tokenA", "value": "" },
+    { "key": "kidA", "value": "" },
+    { "key": "tokenB", "value": "" },
+    { "key": "kidB", "value": "" },
+    { "key": "expiringToken", "value": "" },
+    { "key": "expiredAfter", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Keys",
+      "description": "The JWK Set the resource server downloads to verify signatures (ADR-08). It must only contain public keys.",
+      "item": [
+        {
+          "name": "Get the JWK Set",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with at least one RS256 public key', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const keys = pm.response.json().keys;",
+                  "    pm.expect(keys).to.be.an('array').that.is.not.empty;",
+                  "    keys.forEach(key => {",
+                  "        pm.expect(key.kty).to.eql('RSA');",
+                  "        pm.expect(key).to.include.all.keys('kid', 'n', 'e');",
+                  "    });",
+                  "});",
+                  "",
+                  "pm.test('no private key material is published', () => {",
+                  "    pm.response.json().keys.forEach(key => {",
+                  "        pm.expect(key).to.not.have.any.keys('d', 'p', 'q', 'dp', 'dq', 'qi');",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/jwks",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "jwks"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Nominal",
+      "description": "Get a token for a subject, then call Hello World with it (ADR-04, ADR-05).",
+      "item": [
+        {
+          "name": "Get a token for subject A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base64Decode = require('atob');",
+                  "const decode = segment => JSON.parse(base64Decode(segment.replace(/-/g, '+').replace(/_/g, '/')",
+                  "    .padEnd(Math.ceil(segment.length / 4) * 4, '=')));",
+                  "",
+                  "pm.test('200 with an RFC 6749 section 5.1 body', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.token_type).to.eql('Bearer');",
+                  "    pm.expect(body.access_token).to.be.a('string');",
+                  "    pm.expect(body.expires_in).to.be.a('number').above(0);",
+                  "});",
+                  "",
+                  "pm.test('the token response is never cached', () => {",
+                  "    pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "    pm.expect(pm.response.headers.get('Pragma')).to.eql('no-cache');",
+                  "});",
+                  "",
+                  "const token = pm.response.json().access_token;",
+                  "const [header, payload] = token.split('.').slice(0, 2).map(decode);",
+                  "",
+                  "pm.test('the JWT is signed with RS256, names its key and carries the subject', () => {",
+                  "    pm.expect(header.alg).to.eql('RS256');",
+                  "    pm.expect(header.kid).to.be.a('string').that.is.not.empty;",
+                  "    pm.expect(payload.sub).to.eql(pm.collectionVariables.get('subjectA'));",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('tokenA', token);",
+                  "pm.collectionVariables.set('kidA', header.kid);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "subject", "value": "{{subjectA}}", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/token",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "token"]
+            }
+          }
+        },
+        {
+          "name": "Hello with token A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 Hello, <subject A>', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().message).to.eql('Hello, ' + pm.collectionVariables.get('subjectA'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{tokenA}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rsBaseUrl}}/api/hello",
+              "host": ["{{rsBaseUrl}}"],
+              "path": ["api", "hello"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Rejections",
+      "description": "Invalid requests are refused: RFC 6749 section 5.2 error on the token endpoint, 401 with a WWW-Authenticate header (RFC 6750 section 3) on Hello World. Self-contained: its first request issues the token the forgery starts from.",
+      "item": [
+        {
+          "name": "Get a token for subject A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base64Decode = require('atob');",
+                  "const decode = segment => JSON.parse(base64Decode(segment.replace(/-/g, '+').replace(/_/g, '/')",
+                  "    .padEnd(Math.ceil(segment.length / 4) * 4, '=')));",
+                  "",
+                  "pm.test('200 with a token', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().access_token).to.be.a('string');",
+                  "});",
+                  "",
+                  "const token = pm.response.json().access_token;",
+                  "pm.collectionVariables.set('tokenA', token);",
+                  "pm.collectionVariables.set('kidA', decode(token.split('.')[0]).kid);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "subject", "value": "{{subjectA}}", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/token",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "token"]
+            }
+          }
+        },
+        {
+          "name": "Token without subject",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 invalid_request (RFC 6749 section 5.2)', () => {",
+                  "    pm.response.to.have.status(400);",
+                  "    pm.expect(pm.response.json().error).to.eql('invalid_request');",
+                  "    pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": []
+            },
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/token",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "token"]
+            }
+          }
+        },
+        {
+          "name": "Hello without token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 with a Bearer challenge and no error code', () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    const challenge = pm.response.headers.get('WWW-Authenticate');",
+                  "    pm.expect(challenge).to.match(/^Bearer/);",
+                  "    pm.expect(challenge).to.not.include('error=');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rsBaseUrl}}/api/hello",
+              "host": ["{{rsBaseUrl}}"],
+              "path": ["api", "hello"]
+            }
+          }
+        },
+        {
+          "name": "Hello with a forged token (subject changed, original signature)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Token A with its subject replaced by 'admin': the payload is readable and editable by",
+                  "// anyone, but the signature no longer matches it.",
+                  "const base64Decode = require('atob');",
+                  "const decode = segment => JSON.parse(base64Decode(segment.replace(/-/g, '+').replace(/_/g, '/')",
+                  "    .padEnd(Math.ceil(segment.length / 4) * 4, '=')));",
+                  "const base64Encode = require('btoa');",
+                  "const encode = object => base64Encode(JSON.stringify(object))",
+                  "    .replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');",
+                  "",
+                  "const [header, payload, signature] = pm.collectionVariables.get('tokenA').split('.');",
+                  "const forgedPayload = Object.assign(decode(payload), { sub: 'admin' });",
+                  "pm.variables.set('forgedToken', [header, encode(forgedPayload), signature].join('.'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Without this check, a 401 caused by a missing or broken token would pass for a",
+                  "// rejected forgery.",
+                  "const base64Decode = require('atob');",
+                  "const decode = segment => JSON.parse(base64Decode(segment.replace(/-/g, '+').replace(/_/g, '/')",
+                  "    .padEnd(Math.ceil(segment.length / 4) * 4, '=')));",
+                  "",
+                  "pm.test('the token sent is token A with only its subject changed to admin', () => {",
+                  "    const original = (pm.collectionVariables.get('tokenA') || '').split('.');",
+                  "    const forged = (pm.variables.get('forgedToken') || '').split('.');",
+                  "    pm.expect(original, 'token A').to.have.lengthOf(3);",
+                  "    pm.expect(forged, 'forged token').to.have.lengthOf(3);",
+                  "    pm.expect(forged[0], 'header').to.eql(original[0]);",
+                  "    pm.expect(forged[2], 'signature').to.eql(original[2]);",
+                  "    pm.expect(decode(forged[1])).to.eql(Object.assign(decode(original[1]), { sub: 'admin' }));",
+                  "});",
+                  "",
+                  "pm.test('401 invalid_token', () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.headers.get('WWW-Authenticate')).to.match(/^Bearer/).and.include('error=\"invalid_token\"');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{forgedToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rsBaseUrl}}/api/hello",
+              "host": ["{{rsBaseUrl}}"],
+              "path": ["api", "hello"]
+            }
+          }
+        },
+        {
+          "name": "Hello with a token that is not a JWT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 invalid_token', () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.headers.get('WWW-Authenticate')).to.match(/^Bearer/).and.include('error=\"invalid_token\"');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "not-a-jwt", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rsBaseUrl}}/api/hello",
+              "host": ["{{rsBaseUrl}}"],
+              "path": ["api", "hello"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Key rotation",
+      "description": "Target scenario of ADR-09: after a rotation, a token signed with the new key is accepted (the resource server meets an unknown kid and reloads the JWK Set), and token A, signed with the previous key, is still accepted. Self-contained: its first request issues token A with the key active just before the rotation.",
+      "item": [
+        {
+          "name": "Get a token for subject A (current key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base64Decode = require('atob');",
+                  "const decode = segment => JSON.parse(base64Decode(segment.replace(/-/g, '+').replace(/_/g, '/')",
+                  "    .padEnd(Math.ceil(segment.length / 4) * 4, '=')));",
+                  "",
+                  "pm.test('200 with a token', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().access_token).to.be.a('string');",
+                  "});",
+                  "",
+                  "// Token A and the key active before the rotation: the scenario checks that both survive it.",
+                  "const token = pm.response.json().access_token;",
+                  "pm.collectionVariables.set('tokenA', token);",
+                  "pm.collectionVariables.set('kidA', decode(token.split('.')[0]).kid);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "subject", "value": "{{subjectA}}", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/token",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "token"]
+            }
+          }
+        },
+        {
+          "name": "Rotate the signing key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with a new key id', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const kid = pm.response.json().kid;",
+                  "    pm.expect(kid).to.be.a('string').that.is.not.empty;",
+                  "    pm.expect(kid).to.not.eql(pm.collectionVariables.get('kidA'));",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('kidB', pm.response.json().kid);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/keys/rotate",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "keys", "rotate"]
+            }
+          }
+        },
+        {
+          "name": "Get the JWK Set after rotation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('both the previous and the new key are published', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const kids = pm.response.json().keys.map(key => key.kid);",
+                  "    pm.expect(kids).to.include(pm.collectionVariables.get('kidA'));",
+                  "    pm.expect(kids).to.include(pm.collectionVariables.get('kidB'));",
+                  "});",
+                  "",
+                  "pm.test('no private key material is published', () => {",
+                  "    pm.response.json().keys.forEach(key => {",
+                  "        pm.expect(key).to.not.have.any.keys('d', 'p', 'q', 'dp', 'dq', 'qi');",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/jwks",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "jwks"]
+            }
+          }
+        },
+        {
+          "name": "Get a token for subject B (new key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base64Decode = require('atob');",
+                  "const decode = segment => JSON.parse(base64Decode(segment.replace(/-/g, '+').replace(/_/g, '/')",
+                  "    .padEnd(Math.ceil(segment.length / 4) * 4, '=')));",
+                  "",
+                  "pm.test('200 with a token', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().access_token).to.be.a('string');",
+                  "});",
+                  "",
+                  "const token = pm.response.json().access_token;",
+                  "",
+                  "pm.test('the token is signed with the new key', () => {",
+                  "    pm.expect(decode(token.split('.')[0]).kid).to.eql(pm.collectionVariables.get('kidB'));",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('tokenB', token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "subject", "value": "{{subjectB}}", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/token",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "token"]
+            }
+          }
+        },
+        {
+          "name": "Hello with token B (new key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 Hello, <subject B>: accepted, signed with the new key', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().message).to.eql('Hello, ' + pm.collectionVariables.get('subjectB'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{tokenB}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rsBaseUrl}}/api/hello",
+              "host": ["{{rsBaseUrl}}"],
+              "path": ["api", "hello"]
+            }
+          }
+        },
+        {
+          "name": "Hello with token A (previous key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 Hello, <subject A>: the previous key is still published', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().message).to.eql('Hello, ' + pm.collectionVariables.get('subjectA'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{tokenA}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rsBaseUrl}}/api/hello",
+              "host": ["{{rsBaseUrl}}"],
+              "path": ["api", "hello"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Expiry (manual)",
+      "description": "Not part of the Collection Runner run. Restart the stack with a short token lifetime first:\n\n    AUTHSERVER_TOKEN_TTL=30s docker compose up --build\n\nThen send the first request, wait, and send the second one. The resource server tolerates 60 seconds of clock skew (ADR-07), so the token is only rejected about 90 seconds after it was issued. If the second request is sent too early, its first test fails and tells how long to wait.",
+      "item": [
+        {
+          "name": "Get a short-lived token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with a token', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().access_token).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.test('the lifetime has been shortened (AUTHSERVER_TOKEN_TTL)', () => {",
+                  "    pm.expect(pm.response.json().expires_in).to.be.at.most(60);",
+                  "});",
+                  "",
+                  "// Rejected once exp + 60 s of clock skew has passed, plus a small margin.",
+                  "const expiredAfter = Date.now() + (pm.response.json().expires_in + 60 + 2) * 1000;",
+                  "pm.collectionVariables.set('expiringToken', pm.response.json().access_token);",
+                  "pm.collectionVariables.set('expiredAfter', expiredAfter);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "subject", "value": "{{subjectA}}", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{asBaseUrl}}/oauth2/token",
+              "host": ["{{asBaseUrl}}"],
+              "path": ["oauth2", "token"]
+            }
+          }
+        },
+        {
+          "name": "Hello with the expired token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const remaining = Math.ceil((Number(pm.collectionVariables.get('expiredAfter')) - Date.now()) / 1000);",
+                  "",
+                  "pm.test('the token is past exp + 60 s of clock skew', () => {",
+                  "    pm.expect(remaining, `sent too early: wait ${remaining} s and send again`).to.be.at.most(0);",
+                  "});",
+                  "",
+                  "pm.test('401 invalid_token', () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.headers.get('WWW-Authenticate')).to.match(/^Bearer/).and.include('error=\"invalid_token\"');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{expiringToken}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rsBaseUrl}}/api/hello",
+              "host": ["{{rsBaseUrl}}"],
+              "path": ["api", "hello"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
