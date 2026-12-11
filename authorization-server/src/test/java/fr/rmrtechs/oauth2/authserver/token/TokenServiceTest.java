@@ -95,6 +95,19 @@ class TokenServiceTest {
     }
 
     @Test
+    void signsWithTheNewKeyAfterARotation() throws Exception {
+        String previousKeyId = parse(service.issue("alice")).getHeader().getKeyID();
+
+        String newKeyId = signingKeyManager.rotate();
+        SignedJWT token = parse(service.issue("alice"));
+
+        // With two RS256 keys published, signing only works because the header names the kid
+        assertThat(token.getHeader().getKeyID()).isEqualTo(newKeyId).isNotEqualTo(previousKeyId);
+        RSAKey publishedKey = signingKeyManager.publicJwkSet().getKeyByKeyId(newKeyId).toRSAKey();
+        assertThat(token.verify(new RSASSAVerifier(publishedKey))).isTrue();
+    }
+
+    @Test
     void givesEachTokenAUniqueId() throws Exception {
         String firstId = parse(service.issue("alice")).getJWTClaimsSet().getJWTID();
         String secondId = parse(service.issue("alice")).getJWTClaimsSet().getJWTID();

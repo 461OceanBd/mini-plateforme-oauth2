@@ -57,4 +57,43 @@ class SigningKeyManagerTest {
     void generatesDistinctKeysForEachInstance() {
         assertThat(new SigningKeyManager().activeKeyId()).isNotEqualTo(manager.activeKeyId());
     }
+
+    @Test
+    void rotationActivatesANewKeyAndReturnsItsId() {
+        String previousKeyId = manager.activeKeyId();
+
+        String newKeyId = manager.rotate();
+
+        assertThat(newKeyId).isNotEqualTo(previousKeyId).isEqualTo(manager.activeKeyId());
+    }
+
+    @Test
+    void rotationKeepsPreviousKeysPublished() {
+        String firstKeyId = manager.activeKeyId();
+        String secondKeyId = manager.rotate();
+        String thirdKeyId = manager.rotate();
+
+        assertThat(manager.publicJwkSet().getKeys())
+                .extracting(JWK::getKeyID)
+                .containsExactlyInAnyOrder(firstKeyId, secondKeyId, thirdKeyId);
+    }
+
+    @Test
+    void neverPublishesPrivateKeyMaterialAfterRotation() {
+        manager.rotate();
+
+        assertThat(manager.publicJwkSet().getKeys())
+                .hasSize(2)
+                .allSatisfy(key -> assertThat(key.isPrivate()).isFalse());
+    }
+
+    @Test
+    void stillProvidesThePreviousPrivateKeyToTheSignerAfterRotation() {
+        String previousKeyId = manager.activeKeyId();
+        manager.rotate();
+        JWKSelector selector = new JWKSelector(new JWKMatcher.Builder().keyID(previousKeyId).build());
+
+        assertThat(manager.get(selector, null)).singleElement()
+                .satisfies(key -> assertThat(key.getKeyID()).isEqualTo(previousKeyId));
+    }
 }

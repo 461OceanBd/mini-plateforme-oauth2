@@ -44,6 +44,24 @@ public class SigningKeyManager implements JWKSource<SecurityContext> {
         return activeKey.getKeyID();
     }
 
+    /**
+     * Simulated key rotation (ADR-09): generates a new key pair, publishes it and signs with it from
+     * now on. Previous keys stay published, so tokens they signed remain verifiable until expiry.
+     * <p>
+     * The key is published <em>before</em> it becomes active, so that no token is ever signed with
+     * a key missing from the JWKS. Synchronized so that concurrent rotations do not interleave.
+     * Unlike a production rotation, the new key is not pre-published: activating it immediately is
+     * what makes resource servers meet an unknown {@code kid} and reload the JWKS.
+     *
+     * @return the identifier ({@code kid}) of the new active key; never private key material
+     */
+    public synchronized String rotate() {
+        RSAKey newKey = generateKey();
+        keys.add(newKey);
+        activeKey = newKey;
+        return newKey.getKeyID();
+    }
+
     /** All published keys, stripped of their private parts: the content of the JWKS endpoint. */
     public JWKSet publicJwkSet() {
         return allKeys().toPublicJWKSet();

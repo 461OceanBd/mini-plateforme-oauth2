@@ -138,6 +138,12 @@ what makes rotation transparent for the RS.
 publishes it in the JWKS and uses it for signing from then on. Previous keys remain published so
 that tokens already issued stay valid. Private keys live in memory and are generated at start-up.
 
+Contract: `POST /oauth2/keys/rotate`, no body, answers `200` with `{"kid": "<new key id>"}` so that
+the demo can check that the next token carries the new `kid`. The new key is published before it
+becomes active, so no token is ever signed with a key missing from the JWKS. Unlike a production
+rotation, it is not pre-published ahead of use: activating it immediately is precisely what makes
+the RS meet an unknown `kid` and reload the JWKS.
+
 Target scenario: token A (key 1) → 200; rotate; token B (key 2, new `kid`) → 200, the RS reloads
 the JWKS on its own; token A → still 200.
 
@@ -245,7 +251,9 @@ services (e.g. Testcontainers): more automation, more moving parts.
 These are deliberate simplifications, acceptable for a demo and **not** for production:
 
 - Anyone can obtain a token for any subject (ADR-02).
-- The key rotation endpoint is unprotected (ADR-09).
+- The key rotation endpoint is unprotected (ADR-09). Besides letting anyone switch the signing key,
+  each call generates a 2048-bit RSA key and grows the JWKS without bound: a denial-of-service
+  surface (CPU, memory, JWKS size).
 - Signing keys live in memory and are lost when the AS restarts (ADR-09).
 - Tokens cannot be revoked; only their short lifetime limits the risk (ADR-03, ADR-05).
 - Old keys are never retired from the JWKS (ADR-09).
