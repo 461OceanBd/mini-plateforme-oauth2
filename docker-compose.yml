@@ -1,0 +1,23 @@
+# Starts both services (ADR-11). Each one is built from its own directory: no shared build context.
+services:
+
+  authorization-server:
+    build: ./authorization-server
+    ports:
+      - "9000:9000"
+    environment:
+      # Token lifetime, passed through from the host only when set, e.g.
+      # AUTHSERVER_TOKEN_TTL=30s docker compose up (expiry demo). Unset: application default (5m).
+      - AUTHSERVER_TOKEN_TTL
+
+  resource-server:
+    build: ./resource-server
+    ports:
+      - "8080:8080"
+    environment:
+      # Inside the Compose network the AS is reached by its service name. Only the network address
+      # changes: the issuer stays the logical identifier http://localhost:9000 on both sides.
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI=http://authorization-server:9000/oauth2/jwks
+    # Start order only, no health check: the RS fetches the JWK Set lazily, on the first request.
+    depends_on:
+      - authorization-server

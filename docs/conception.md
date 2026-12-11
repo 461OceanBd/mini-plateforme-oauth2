@@ -180,6 +180,30 @@ from any compliant AS. The RS only knows three configuration values: JWKS URL, i
 **Consequence.** Postman reaches the AS through `localhost`, while the RS reaches it through the
 Compose service name. Therefore `iss` is a **configured logical identifier**, identical on both
 sides, and the RS receives the JWKS URL explicitly instead of discovering it from the issuer.
+In Compose, only that URL is overridden
+(`SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI=http://authorization-server:9000/oauth2/jwks`):
+the network address of the AS changes, its identity does not.
+No placeholder is needed in `application.properties`: Spring Boot's relaxed binding lets an
+environment variable override any property (upper case, `.` replaced by `_`, `-` removed), so the
+properties file holds the defaults for a local run and Compose overrides them.
+
+**Details.**
+- *Multi-stage images*: each image is built from sources with the Maven wrapper on a JDK image,
+  and runs on a JRE image as a non-root user. A fresh clone only needs Docker; the runtime image
+  carries neither Maven nor sources. A BuildKit cache mount keeps the Maven repository between
+  builds. Each build context is the service's own directory, so nothing is shared (ADR-10).
+  Rejected: copying a jar built on the host (two commands, host-dependent result); Cloud Native
+  Buildpacks (no Dockerfile, but more opaque); extracting the Spring Boot jar layers (better layer
+  caching, not needed for a demo).
+- *No tests in the image build* (`-DskipTests`): they run with `./mvnw verify` and in CI
+  (ADR-16); running them again on every image build would only slow it down.
+- *Start order only*: `depends_on` without a health check. The RS fetches the JWK Set lazily, on
+  the first request, so it starts without the AS. A request sent while the AS is still starting
+  gets a 401; it succeeds once the AS is up. A health check would need Actuator or `curl` in the
+  image.
+- The token lifetime can be shortened for the expiry demo (`AUTHSERVER_TOKEN_TTL=30s docker
+  compose up`). The variable is passed through only when set, so the default stays in one place,
+  `application.properties`.
 
 ## ADR-12 – AS implementation: lightweight, on Spring Security building blocks
 

@@ -1,0 +1,13 @@
+# Only the Maven wrapper, the POM and the sources are needed to build the image.
+target/
+.idea/
+*.iml
+.vscode/
+
+# Never send key material or local configuration to the build context.
+.env*
+*.pem
+*.key
+*.p12
+*.jks
+**/application-local.*

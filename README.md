@@ -28,7 +28,22 @@ _To be completed._
 
 ## Build and run
 
-_To be completed._
+With Docker only (no local JDK needed), from the repository root:
+
+```sh
+docker compose up --build
+```
+
+The authorization server listens on `http://localhost:9000`, the resource server on
+`http://localhost:8080`. To shorten the token lifetime (e.g. to demonstrate expiry):
+
+```sh
+AUTHSERVER_TOKEN_TTL=30s docker compose up --build        # bash
+$env:AUTHSERVER_TOKEN_TTL="30s"; docker compose up --build # PowerShell
+```
+
+The resource server tolerates 60 seconds of clock skew, so an expired token is only rejected
+about one minute after its `exp`.
 
 ## Run the tests
 
