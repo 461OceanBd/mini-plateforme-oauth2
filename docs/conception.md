@@ -56,7 +56,8 @@ hence short lifetimes (ADR-05).
 
 ## ADR-04 – Authentication only, no scopes
 
-**Decision.** Any valid token grants access to Hello World. Missing or invalid token →
+**Decision.** Any valid token grants access to Hello World (`GET /api/hello`, answering
+`{"message": "Hello, <sub>"}`). Missing or invalid token →
 `401 Unauthorized` with a `WWW-Authenticate` header (RFC 6750). The response is personalised with
 the token subject (`Hello, alice`), which proves the RS actually read the validated token.
 
@@ -111,8 +112,10 @@ attacks (RS256 → HS256 using the public key as an HMAC secret).
 **Decision.**
 - Header: `alg`, `kid`.
 - Claims: `iss`, `sub`, `aud`, `iat`, `exp`, `jti`.
-- The RS checks: signature, `exp` (small clock-skew tolerance), `iss` and `aud`. Issuer and
-  audience are configuration values.
+- The RS checks: signature, `exp` (required, 60-second clock-skew tolerance, Spring Security's
+  default), `iss` and `aud`. Issuer and audience are configuration values. `exp` is required
+  explicitly: Spring Security only checks it when present, so a token without it would never
+  expire.
 
 **Alternatives.** The full RFC 9068 profile (`typ: at+jwt`, `client_id`): `client_id` makes no
 sense without client authentication (ADR-02). A bare `sub`/`iat`/`exp` token: the RS could not
@@ -210,8 +213,25 @@ and Spring Security APIs are still used.
 **Decision.** `spring-boot-starter-oauth2-resource-server`, with an explicit `jwk-set-uri`, RS256
 enforced, and issuer, expiry and audience validators.
 
-**Alternatives.** A hand-written filter: reimplements, less safely, what the framework already
-provides (Bearer extraction, RFC 6750 errors, JWKS caching and refresh).
+The decoder is configured with Spring Boot properties only
+(`spring.security.oauth2.resourceserver.jwt.*`: `jwk-set-uri`, `issuer-uri`, `audiences`,
+`jws-algorithms=RS256`, the latter being the default but stated explicitly). Two points matter:
+- `issuer-uri` set **alone** would trigger OpenID discovery at start-up, which the AS does not
+  support. Combined with `jwk-set-uri`, it only validates `iss`; a test checks that the JWKS is
+  the only URL ever requested.
+- One extra `OAuth2TokenValidator<Jwt>` bean requires `exp` (ADR-07); Spring Boot adds it to the
+  validators built from the properties.
+
+Spring Security 7 also serves an anonymous RFC 9728 metadata document at
+`/.well-known/oauth-protected-resource`, advertised in the `WWW-Authenticate` header of 401
+responses. It cannot be disabled without working against the framework, and it only describes the
+resource (no keys, no token data), so it is kept and covered by a test.
+
+**Alternatives.**
+- A hand-written filter: reimplements, less safely, what the framework already provides (Bearer
+  extraction, RFC 6750 errors, JWKS caching and refresh).
+- An explicit `JwtDecoder` bean: every rule visible in code, but it rewrites what the
+  auto-configuration already does; the level 2 tests (ADR-15) prove the effect of each property.
 
 ## ADR-14 – Build and versions
 
@@ -229,9 +249,10 @@ provides (Bearer extraction, RFC 6750 errors, JWKS caching and refresh).
 - **RS**, on two levels:
   1. access rules with MockMvc and `spring-security-test`'s `jwt()` (no token → 401, token → 200
      with the subject);
-  2. **real validation**: genuinely signed JWTs and a JWKS served by a fake HTTP server — tampered
-     signature, wrong `iss`, wrong `aud`, expired, `alg: none` and HS256 → 401; unknown `kid` →
-     JWKS reload → 200.
+  2. **real validation**: genuinely signed JWTs and a JWKS served by a fake HTTP server
+     (OkHttp `MockWebServer`) — tampered signature, unpublished key, wrong `iss`, wrong `aud`,
+     expired, missing `exp`, `alg: none` and HS256 → 401; expired within the clock skew → 200;
+     unknown `kid` → exactly one JWKS reload → 200, and the old key still works.
 
 **Why.** Level 1 only tests the access rules, because `jwt()` bypasses decoding. Level 2 tests
 *our* validation configuration, including rotation, automatically.
