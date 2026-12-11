@@ -195,8 +195,8 @@ properties file holds the defaults for a local run and Compose overrides them.
   Rejected: copying a jar built on the host (two commands, host-dependent result); Cloud Native
   Buildpacks (no Dockerfile, but more opaque); extracting the Spring Boot jar layers (better layer
   caching, not needed for a demo).
-- *No tests in the image build* (`-DskipTests`): they run with `./mvnw verify` and in CI
-  (ADR-16); running them again on every image build would only slow it down.
+- *No tests in the image build* (`-DskipTests`): they run with `./mvnw verify` (ADR-15);
+  running them again on every image build would only slow it down.
 - *Start order only*: `depends_on` without a health check. The RS fetches the JWK Set lazily, on
   the first request, so it starts without the AS. A request sent while the AS is still starting
   gets a 401; it succeeds once the AS is up. A health check would need Actuator or `curl` in the
@@ -281,10 +281,11 @@ resource (no keys, no token data), so it is kept and covered by a test.
 **Why.** Level 1 only tests the access rules, because `jwt()` bypasses decoding. Level 2 tests
 *our* validation configuration, including rotation, automatically.
 
-## ADR-16 – End-to-end demo and CI
+## ADR-16 – End-to-end demo
 
 **Decision.** A versioned Postman collection (variables and test scripts) replays the full
-scenario manually. A GitHub Actions workflow builds and tests both projects on every push.
+scenario manually. There is no CI pipeline: the tests run locally with `./mvnw -B verify` in each
+project.
 
 **Details.** The collection lives in `postman/`, as a single Postman v2.1 file: base URLs are
 collection variables rather than a separate environment file, since Compose and a local run use the
@@ -295,7 +296,9 @@ in memory) or the token expires. The expiry scenario is a separate, manual folde
 of about 90 seconds (lifetime plus the 60-second clock skew of ADR-07), too long for a routine run.
 
 **Alternatives.** Running the collection with Newman, or a Java end-to-end test starting both
-services (e.g. Testcontainers): more automation, more moving parts.
+services (e.g. Testcontainers): more automation, more moving parts. A GitHub Actions workflow
+running `./mvnw -B verify` in both projects on every push was planned as an optional extra and
+left out for lack of time.
 
 ---
 
@@ -310,3 +313,4 @@ These are deliberate simplifications, acceptable for a demo and **not** for prod
 - Signing keys live in memory and are lost when the AS restarts (ADR-09).
 - Tokens cannot be revoked; only their short lifetime limits the risk (ADR-03, ADR-05).
 - Old keys are never retired from the JWKS (ADR-09).
+- No continuous integration: the tests are only run locally (ADR-16).

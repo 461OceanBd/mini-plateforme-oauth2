@@ -8,7 +8,7 @@ WORKDIR /workspace
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 COPY src/ src/
-# Tests are not run here: they run with ./mvnw verify and in CI (ADR-16).
+# Tests are not run here: they run with ./mvnw verify (ADR-15).
 # "sh ./mvnw" does not depend on the executable bit, which a Windows checkout may not carry.
 # The cache mount keeps the Maven repository between builds without putting it in a layer.
 RUN --mount=type=cache,target=/root/.m2 \
