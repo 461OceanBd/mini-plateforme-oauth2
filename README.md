@@ -2,29 +2,62 @@
 
 Two Spring Boot REST APIs exploring the basics of OAuth 2.0 and JWT:
 
-- **Authorization Server** (`authorization-server/`) – issues RS256-signed JWTs for a given
-  subject and publishes its public keys as a JWK Set. A demo endpoint simulates key rotation.
-- **Resource Server** (`resource-server/`) – exposes a secured *Hello World* endpoint and validates
-  the tokens locally, including tokens signed with a newly rotated key.
+- **Authorization Server** (`authorization-server/`, port 9000) – issues RS256-signed JWTs for a
+  given subject and publishes its public keys as a JWK Set. A demo endpoint simulates key rotation.
+- **Resource Server** (`resource-server/`, port 8080) – exposes a secured *Hello World* endpoint
+  and validates the tokens locally, including tokens signed with a newly rotated key.
 
-> 🚧 Work in progress – the sections below will be completed as the implementation progresses.
+Design decisions and rejected alternatives are documented in [docs/conception.md](docs/conception.md)
+(ADR-01 to ADR-16).
 
 ## Architecture
 
-```
-            POST subject                 GET hello (Bearer JWT)
- Postman ───────────────▶ Authorization   Postman ─────────────▶ Resource
-                          Server                                  Server
-                            ▲                                       │
-                            └────────── GET JWKS (public keys) ─────┘
+```mermaid
+sequenceDiagram
+    participant C as Client (Postman, curl)
+    participant AS as Authorization Server :9000
+    participant RS as Resource Server :8080
+
+    C->>AS: POST /oauth2/token (subject=alice)
+    AS-->>C: access_token A (signed with key 1, kid 1)
+    C->>RS: GET /api/hello (Bearer A)
+    RS->>AS: GET /oauth2/jwks (first request only, then cached)
+    RS-->>C: 200 {"message": "Hello, alice"}
+
+    C->>AS: POST /oauth2/keys/rotate
+    AS-->>C: {"kid": kid 2} (key 2 published and active, key 1 still published)
+    C->>AS: POST /oauth2/token (subject=bob)
+    AS-->>C: access_token B (signed with key 2)
+    C->>RS: GET /api/hello (Bearer B)
+    RS->>AS: GET /oauth2/jwks (unknown kid 2: reload)
+    RS-->>C: 200 {"message": "Hello, bob"}
+    C->>RS: GET /api/hello (Bearer A)
+    RS-->>C: 200 {"message": "Hello, alice"} (key 1 still known)
 ```
 
-The two services share no code: their only contract is HTTP (the JWK Set and the JWT format).
-Design decisions and rejected alternatives are documented in [docs/conception.md](docs/conception.md).
+The resource server never calls the authorization server per request: it verifies the signature
+and the claims (`iss`, `aud`, `exp`) itself, with the public keys of the JWK Set (ADR-03). The two
+services share no code: their only contract is HTTP, the JWK Set and the JWT format (ADR-10).
+
+## Endpoints
+
+| Service | Endpoint | Access | Purpose |
+|---|---|---|---|
+| AS | `POST /oauth2/token` | public | Issues a token. Form-urlencoded body with a single `subject` parameter. Answers in RFC 6749 §5.1 format, or `400 invalid_request` (§5.2) |
+| AS | `GET /oauth2/jwks` | public | Public keys as a JWK Set (no private key material) |
+| AS | `POST /oauth2/keys/rotate` | public (demo) | Generates a new key pair, publishes and activates it, answers `{"kid": "..."}` |
+| RS | `GET /api/hello` | Bearer token | `{"message": "Hello, <sub>"}`, or `401` with `WWW-Authenticate` (RFC 6750) |
+| RS | `GET /.well-known/oauth-protected-resource` | public | RFC 9728 metadata, served by Spring Security 7 (ADR-13) |
+
+Tokens carry `alg` and `kid` in the header, and `iss`, `sub`, `aud`, `iat`, `exp`, `jti` as claims
+(ADR-07).
 
 ## Prerequisites
 
-_To be completed._
+- To run the services: Docker with Compose v2.
+- To run the tests, or the services without Docker: JDK 25. Maven is not needed, each project
+  ships the Maven wrapper.
+- For the end-to-end demo: Postman (or `curl`).
 
 ## Build and run
 
@@ -45,9 +78,63 @@ $env:AUTHSERVER_TOKEN_TTL="30s"; docker compose up --build # PowerShell
 The resource server tolerates 60 seconds of clock skew, so an expired token is only rejected
 about one minute after its `exp`.
 
+Without Docker, start each service from its own directory, the authorization server first
+(`mvnw.cmd` on Windows):
+
+```sh
+cd authorization-server && ./mvnw spring-boot:run
+cd resource-server && ./mvnw spring-boot:run
+```
+
+### Configuration
+
+| Property | Default | Notes |
+|---|---|---|
+| `authserver.token.issuer` (AS) / `spring.security.oauth2.resourceserver.jwt.issuer-uri` (RS) | `http://localhost:9000` | Logical identifier, must be identical on both sides (ADR-11) |
+| `authserver.token.audience` (AS) / `spring.security.oauth2.resourceserver.jwt.audiences` (RS) | `hello-api` | Must be identical on both sides |
+| `authserver.token.ttl` (AS) | `5m` | Token lifetime |
+| `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` (RS) | `http://localhost:9000/oauth2/jwks` | Overridden in Compose with the service name |
+
+Any property can be overridden by an environment variable (Spring Boot relaxed binding, e.g.
+`AUTHSERVER_TOKEN_TTL`). The authorization server refuses to start if a token property is missing
+or invalid.
+
 ## Run the tests
 
-_To be completed._
+From `authorization-server/` or `resource-server/`:
+
+```sh
+./mvnw -B verify
+```
+
+- Authorization server: unit tests with a fixed `Clock` (claims, expiry, key rotation, no private
+  key material in the JWK Set) and MockMvc tests of the HTTP contract.
+- Resource server, on two levels: access rules with mocked authentication, then real validation
+  with genuinely signed JWTs and a fake JWKS server (tampered signature, wrong `iss` or `aud`,
+  expired, missing `exp`, `alg: none`, HS256, unknown `kid` → JWKS reload).
+
+See ADR-15 for the full testing strategy.
+
+## Quick check with curl
+
+With both services running:
+
+```sh
+# Token for alice, then call the secured endpoint
+TOKEN_A=$(curl -s -d subject=alice http://localhost:9000/oauth2/token \
+  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+curl -s -H "Authorization: Bearer $TOKEN_A" http://localhost:8080/api/hello   # Hello, alice
+
+# No token: 401 with a WWW-Authenticate header
+curl -si http://localhost:8080/api/hello | head -n 1
+
+# Rotate the key, then a token signed with the new key is accepted, and so is the old one
+curl -s -X POST http://localhost:9000/oauth2/keys/rotate
+TOKEN_B=$(curl -s -d subject=bob http://localhost:9000/oauth2/token \
+  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+curl -s -H "Authorization: Bearer $TOKEN_B" http://localhost:8080/api/hello   # Hello, bob
+curl -s -H "Authorization: Bearer $TOKEN_A" http://localhost:8080/api/hello   # Hello, alice
+```
 
 ## End-to-end demo with Postman
 
@@ -75,7 +162,28 @@ early, its first test fails and tells how long to wait.
 The runtime variables (tokens, key ids) start empty in the versioned file: do not export the
 collection back with their values.
 
+## Repository layout
+
+```
+authorization-server/   Spring Boot project (own Maven wrapper, Dockerfile)
+resource-server/        Spring Boot project (own Maven wrapper, Dockerfile)
+docs/conception.md      Design decisions (ADRs) and known limitations
+postman/                End-to-end demo collection
+docker-compose.yml      Starts both services
+```
+
+Code is organised by feature, layered inside: e.g. `token/` holds the token controller and
+service, with `dto/`, `model/` and `exception/` sub-packages; `config/` only holds cross-cutting
+configuration.
+
 ## Known limitations
 
-This project deliberately simplifies several aspects; see
-[Known limitations](docs/conception.md#known-limitations).
+Deliberate simplifications, acceptable for a demo and **not** for production (details in
+[Known limitations](docs/conception.md#known-limitations)):
+
+- Anyone can obtain a token for any subject.
+- The key rotation endpoint is unprotected, and each call grows the JWK Set.
+- Signing keys live in memory and are lost when the authorization server restarts.
+- Tokens cannot be revoked; only their short lifetime limits the risk.
+- Old keys are never retired from the JWK Set.
+- No continuous integration: the tests are only run locally.

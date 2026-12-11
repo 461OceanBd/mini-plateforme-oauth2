@@ -1,8 +1,9 @@
 # Design – Mini OAuth 2.0 platform
 
-This document records the design decisions taken **before** any code was written, together with
-the alternatives that were considered and why they were rejected. Each section is a lightweight
-ADR (Architecture Decision Record): context, decision, alternatives, consequences.
+This document records the design decisions taken before implementation, and refined while
+implementing, together with the alternatives that were considered and why they were rejected.
+Each section is a lightweight ADR (Architecture Decision Record): the decision, the alternatives,
+and why.
 
 ## Problem statement
 
@@ -251,6 +252,9 @@ Spring Security 7 also serves an anonymous RFC 9728 metadata document at
 responses. It cannot be disabled without working against the framework, and it only describes the
 resource (no keys, no token data), so it is kept and covered by a test.
 
+The Hello World controller has no service layer, unlike the AS features: it only reads the subject
+of the already validated token, so a service would hold no logic (ADR-01).
+
 **Alternatives.**
 - A hand-written filter: reimplements, less safely, what the framework already provides (Bearer
   extraction, RFC 6750 errors, JWKS caching and refresh).
@@ -259,7 +263,7 @@ resource (no keys, no token data), so it is kept and covered by a test.
 
 ## ADR-14 – Build and versions
 
-**Decision.** Maven (wrapper in each project), Spring Boot 4.x and Java 25 (LTS).
+**Decision.** Maven 3.10.2 (wrapper in each project), Spring Boot 4.2.0 and Java 25 (LTS).
 
 **Alternatives.** Gradle (more concise, faster); Spring Boot 3.5 and Java 21 (previous generation).
 
