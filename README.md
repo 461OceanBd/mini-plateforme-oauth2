@@ -14,7 +14,7 @@ Design decisions and rejected alternatives are documented in [docs/conception.md
 
 ```mermaid
 sequenceDiagram
-    participant C as Client (Postman, curl)
+    participant C as Client (Postman)
     participant AS as Authorization Server :9000
     participant RS as Resource Server :8080
 
@@ -57,7 +57,7 @@ Tokens carry `alg` and `kid` in the header, and `iss`, `sub`, `aud`, `iat`, `exp
 - To run the services: Docker with Compose v2.
 - To run the tests, or the services without Docker: JDK 25. Maven is not needed, each project
   ships the Maven wrapper.
-- For the end-to-end demo: Postman (or `curl`).
+- For the end-to-end demo: Postman.
 
 ## Build and run
 
@@ -114,27 +114,6 @@ From `authorization-server/` or `resource-server/`:
   expired, missing `exp`, `alg: none`, HS256, unknown `kid` → JWKS reload).
 
 See ADR-15 for the full testing strategy.
-
-## Quick check with curl
-
-With both services running:
-
-```sh
-# Token for alice, then call the secured endpoint
-TOKEN_A=$(curl -s -d subject=alice http://localhost:9000/oauth2/token \
-  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
-curl -s -H "Authorization: Bearer $TOKEN_A" http://localhost:8080/api/hello   # Hello, alice
-
-# No token: 401 with a WWW-Authenticate header
-curl -si http://localhost:8080/api/hello | head -n 1
-
-# Rotate the key, then a token signed with the new key is accepted, and so is the old one
-curl -s -X POST http://localhost:9000/oauth2/keys/rotate
-TOKEN_B=$(curl -s -d subject=bob http://localhost:9000/oauth2/token \
-  | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
-curl -s -H "Authorization: Bearer $TOKEN_B" http://localhost:8080/api/hello   # Hello, bob
-curl -s -H "Authorization: Bearer $TOKEN_A" http://localhost:8080/api/hello   # Hello, alice
-```
 
 ## End-to-end demo with Postman
 
