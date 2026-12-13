@@ -22,7 +22,7 @@ import java.util.Objects;
  * <p>
  * Tokens are validated locally (ADR-03) by the decoder Spring Boot builds from the
  * {@code spring.security.oauth2.resourceserver.jwt.*} properties (ADR-13): JWKS signature
- * check with RS256 enforced, then expiry, issuer and audience.
+ * check with RS256 enforced, then expiry, issuer, audience and subject.
  * <p>
  * Spring Security 7 also serves an anonymous RFC 9728 metadata document at
  * {@code /.well-known/oauth-protected-resource}, outside the authorization rules below. It cannot
@@ -50,5 +50,17 @@ public class SecurityConfig {
     @Bean
     OAuth2TokenValidator<Jwt> expiryRequiredValidator() {
         return new JwtClaimValidator<Instant>(JwtClaimNames.EXP, Objects::nonNull);
+    }
+
+    /**
+     * Requires a non-blank {@code sub} claim. Spring Security does not validate the subject at all,
+     * so a correctly signed token without one would be accepted with no identity behind it, and
+     * the endpoint would greet {@code null} (ADR-07). Blank is rejected too, as the authorization
+     * server never issues a blank subject (ADR-05). {@link JwtClaimValidator} already fails on a
+     * missing claim, so the predicate only has to deal with the value.
+     */
+    @Bean
+    OAuth2TokenValidator<Jwt> subjectRequiredValidator() {
+        return new JwtClaimValidator<String>(JwtClaimNames.SUB, subject -> !subject.isBlank());
     }
 }

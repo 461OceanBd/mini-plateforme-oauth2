@@ -105,6 +105,9 @@ class JwtValidationTest {
                 named("signed by an unpublished key", sign(generateKey(), validClaims("alice").build())),
                 named("wrong issuer", sign(PUBLISHED_KEY, validClaims("alice").issuer("http://evil.test").build())),
                 named("wrong audience", sign(PUBLISHED_KEY, validClaims("alice").audience("other-api").build())),
+                named("no audience", sign(PUBLISHED_KEY, validClaims("alice").audience((String) null).build())),
+                named("no subject", sign(PUBLISHED_KEY, validClaims(null).build())),
+                named("blank subject", sign(PUBLISHED_KEY, validClaims(" ").build())),
                 named("expired beyond the clock skew", sign(PUBLISHED_KEY, validClaims("alice")
                         .issueTime(secondsFromNow(-420))
                         .expirationTime(secondsFromNow(-120))

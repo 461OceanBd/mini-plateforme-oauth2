@@ -114,9 +114,11 @@ attacks (RS256 → HS256 using the public key as an HMAC secret).
 - Header: `alg`, `kid`.
 - Claims: `iss`, `sub`, `aud`, `iat`, `exp`, `jti`.
 - The RS checks: signature, `exp` (required, 60-second clock-skew tolerance, Spring Security's
-  default), `iss` and `aud`. Issuer and audience are configuration values. `exp` is required
-  explicitly: Spring Security only checks it when present, so a token without it would never
-  expire.
+  default), `iss`, `aud` and `sub` (required, not blank). Issuer and audience are configuration
+  values. `exp` is required explicitly: Spring Security only checks it when present, so a token
+  without it would never expire. `sub` is required explicitly too: Spring Security does not check
+  it at all, so a token without it would be accepted with no identity behind it.
+- `iat` and `jti` are issued but not checked by the RS: nothing in the RS uses them.
 
 **Alternatives.** The full RFC 9068 profile (`typ: at+jwt`, `client_id`): `client_id` makes no
 sense without client authentication (ADR-02). A bare `sub`/`iat`/`exp` token: the RS could not
@@ -236,7 +238,7 @@ and Spring Security APIs are still used.
 ## ADR-13 – RS implementation: Spring Boot resource server support
 
 **Decision.** `spring-boot-starter-oauth2-resource-server`, with an explicit `jwk-set-uri`, RS256
-enforced, and issuer, expiry and audience validators.
+enforced, and issuer, expiry, audience and subject validators.
 
 The decoder is configured with Spring Boot properties only
 (`spring.security.oauth2.resourceserver.jwt.*`: `jwk-set-uri`, `issuer-uri`, `audiences`,
@@ -244,8 +246,8 @@ The decoder is configured with Spring Boot properties only
 - `issuer-uri` set **alone** would trigger OpenID discovery at start-up, which the AS does not
   support. Combined with `jwk-set-uri`, it only validates `iss`; a test checks that the JWKS is
   the only URL ever requested.
-- One extra `OAuth2TokenValidator<Jwt>` bean requires `exp` (ADR-07); Spring Boot adds it to the
-  validators built from the properties.
+- Two extra `OAuth2TokenValidator<Jwt>` beans require `exp` and a non-blank `sub` (ADR-07);
+  Spring Boot adds them to the validators built from the properties.
 
 Spring Security 7 also serves an anonymous RFC 9728 metadata document at
 `/.well-known/oauth-protected-resource`, advertised in the `WWW-Authenticate` header of 401
@@ -278,8 +280,8 @@ of the already validated token, so a service would hold no logic (ADR-01).
   1. access rules with MockMvc and `spring-security-test`'s `jwt()` (no token → 401, token → 200
      with the subject);
   2. **real validation**: genuinely signed JWTs and a JWKS served by a fake HTTP server
-     (OkHttp `MockWebServer`) — tampered signature, unpublished key, wrong `iss`, wrong `aud`,
-     expired, missing `exp`, `alg: none` and HS256 → 401; expired within the clock skew → 200;
+     (OkHttp `MockWebServer`) — tampered signature, unpublished key, wrong `iss`, wrong or missing
+     `aud`, missing or blank `sub`, expired, missing `exp`, `alg: none` and HS256 → 401; expired within the clock skew → 200;
      unknown `kid` → exactly one JWKS reload → 200, and the old key still works.
 
 **Why.** Level 1 only tests the access rules, because `jwt()` bypasses decoding. Level 2 tests

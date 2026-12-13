@@ -36,7 +36,7 @@ sequenceDiagram
 ```
 
 The resource server never calls the authorization server per request: it verifies the signature
-and the claims (`iss`, `aud`, `exp`) itself, with the public keys of the JWK Set (ADR-03). The two
+and the claims (`iss`, `aud`, `exp`, `sub`) itself, with the public keys of the JWK Set (ADR-03). The two
 services share no code: their only contract is HTTP, the JWK Set and the JWT format (ADR-10).
 
 ## Endpoints
@@ -110,8 +110,9 @@ From `authorization-server/` or `resource-server/`:
 - Authorization server: unit tests with a fixed `Clock` (claims, expiry, key rotation, no private
   key material in the JWK Set) and MockMvc tests of the HTTP contract.
 - Resource server, on two levels: access rules with mocked authentication, then real validation
-  with genuinely signed JWTs and a fake JWKS server (tampered signature, wrong `iss` or `aud`,
-  expired, missing `exp`, `alg: none`, HS256, unknown `kid` → JWKS reload).
+  with genuinely signed JWTs and a fake JWKS server (tampered signature, wrong `iss`, wrong or
+  missing `aud`, missing `sub`, expired, missing `exp`, `alg: none`, HS256, unknown `kid` → JWKS
+  reload).
 
 See ADR-15 for the full testing strategy.
 
